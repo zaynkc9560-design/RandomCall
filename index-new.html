@@ -38,6 +38,7 @@ video{width:100%;background:#000;border-radius:12px;aspect-ratio:4/3;object-fit:
   <button id="signupBtn">Sign Up</button>
   <button class="secondary" id="toLogin">Already have an account? Login</button>
  </div>
+
  <div id="login" class="hidden">
   <h3>Welcome Back</h3>
   <input id="loginEmail" type="email" placeholder="Email Address">
@@ -45,12 +46,14 @@ video{width:100%;background:#000;border-radius:12px;aspect-ratio:4/3;object-fit:
   <button id="loginBtn">Login</button>
   <button class="secondary" id="toSignup">Create Account</button>
  </div>
+
  <button class="secondary" id="guestBtn">Continue as Guest</button>
 </div>
 
 <div id="home" class="hidden">
  <h2 id="welcome">Welcome!</h2>
- <p>Ready to meet someone new?</p>
+ <p>Meet someone new.</p>
+
  <div class="videos">
   <div>
    <p>Your Video</p>
@@ -61,6 +64,7 @@ video{width:100%;background:#000;border-radius:12px;aspect-ratio:4/3;object-fit:
    <video id="remoteVideo" autoplay playsinline></video>
   </div>
  </div>
+
  <button id="findBtn">Find Someone</button>
  <button id="nextBtn" class="secondary">Next Person</button>
  <button id="muteBtn" class="secondary">Mute Microphone</button>
@@ -84,6 +88,7 @@ const firebaseConfig={
 };
 
 firebase.initializeApp(firebaseConfig);
+
 const auth=firebase.auth();
 const db=firebase.database();
 const $=id=>document.getElementById(id);
@@ -93,13 +98,13 @@ let localStream=null;
 let peer=null;
 let currentCallId=null;
 let currentCallRef=null;
-let queueRef=null;
 let queueListener=null;
 let callsListener=null;
+let callerCandidateListener=null;
+let calleeCandidateListener=null;
 let answerListener=null;
-let candidateListener=null;
-let activeCall=false;
-let starting=false;
+let searching=false;
+let busy=false;
 let handledCalls={};
 
 $("toLogin").onclick=()=>{
@@ -107,6 +112,7 @@ $("toLogin").onclick=()=>{
  $("login").classList.remove("hidden");
  say("");
 };
+
 $("toSignup").onclick=()=>{
  $("login").classList.add("hidden");
  $("signup").classList.remove("hidden");
@@ -117,18 +123,26 @@ $("signupBtn").onclick=async()=>{
  const name=$("name").value.trim();
  const email=$("email").value.trim();
  const password=$("password").value;
+
  if(!name||!email||password.length<6){
-  say("Enter name, email and password (6+ characters).");return;
+  say("Enter name, email and password (6+ characters).");
+  return;
  }
+
  try{
   say("Creating account...");
   const result=await auth.createUserWithEmailAndPassword(email,password);
+
   await db.ref("users/"+result.user.uid).set({
-   name,email,
+   name,
+   email,
    createdAt:firebase.database.ServerValue.TIMESTAMP
   });
+
   say("Account created!");
- }catch(e){say(e.message);}
+ }catch(e){
+  say(e.message);
+ }
 };
 
 $("loginBtn").onclick=async()=>{
@@ -138,43 +152,54 @@ $("loginBtn").onclick=async()=>{
    $("loginEmail").value.trim(),
    $("loginPassword").value
   );
- }catch(e){say(e.message);}
+ }catch(e){
+  say(e.message);
+ }
 };
 
 $("guestBtn").onclick=async()=>{
  try{
   say("Connecting as guest...");
   await auth.signInAnonymously();
- }catch(e){say(e.message);}
+ }catch(e){
+  say(e.message);
+ }
 };
 
 auth.onAuthStateChanged(async user=>{
  if(user){
   $("auth").classList.add("hidden");
   $("home").classList.remove("hidden");
+
   let name=user.email||"Guest";
+
   try{
    const s=await db.ref("users/"+user.uid).once("value");
    if(s.exists()&&s.val().name)name=s.val().name;
   }catch(e){}
+
   $("welcome").textContent="Welcome, "+name;
   listenForCalls();
+
  }else{
-  cleanup(false);
   $("auth").classList.remove("hidden");
   $("home").classList.add("hidden");
+  await cleanup(true);
  }
 });
 
 async function startCamera(){
  if(localStream)return localStream;
+
  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
-  throw new Error("Camera needs HTTPS and browser permission.");
+  throw new Error("Camera requires HTTPS.");
  }
+
  localStream=await navigator.mediaDevices.getUserMedia({
   audio:true,
   video:{facingMode:"user"}
  });
+
  $("localVideo").srcObject=localStream;
  return localStream;
 }
@@ -197,59 +222,138 @@ function createPeer(){
 
  peer.onconnectionstatechange=()=>{
   if(!peer)return;
+
   if(peer.connectionState==="connected"){
-   activeCall=true;
-   say("Connected! You are now on a video call.");
+   say("Connected! Video call started.");
   }
-  if(["failed","disconnected"].includes(peer.connectionState)){
-   say("Connection interrupted. Try Next Person.");
+
+  if(peer.connectionState==="failed"){
+   say("Connection failed. Try Next Person.");
   }
-  if(peer.connectionState==="closed"){
-   $("remoteVideo").srcObject=null;
+
+  if(peer.connectionState==="disconnected"){
+   say("Connection interrupted.");
   }
  };
 
  return peer;
 }
 
+function stopQueueListener(){
+ if(queueListener){
+  db.ref("matchQueue").off("value",queueListener);
+  queueListener=null;
+ }
+}
+
+async function leaveCurrentCall(){
+ const ref=currentCallRef;
+ const id=currentCallId;
+
+ if(answerListener&&ref){
+  ref.child("answer").off("value",answerListener);
+ }
+
+ if(callerCandidateListener&&ref){
+  ref.child("callerCandidates").off("child_added",callerCandidateListener);
+ }
+
+ if(calleeCandidateListener&&ref){
+  ref.child("calleeCandidates").off("child_added",calleeCandidateListener);
+ }
+
+ answerListener=null;
+ callerCandidateListener=null;
+ calleeCandidateListener=null;
+
+ if(peer){
+  peer.ontrack=null;
+  peer.onicecandidate=null;
+  peer.close();
+  peer=null;
+ }
+
+ currentCallId=null;
+ currentCallRef=null;
+
+ $("remoteVideo").srcObject=null;
+
+ if(id){
+  handledCalls[id]=true;
+  try{
+   await db.ref("calls/"+id).remove();
+  }catch(e){}
+ }
+}
+
+async function stopSearching(){
+ searching=false;
+ stopQueueListener();
+
+ const user=auth.currentUser;
+
+ if(user){
+  try{
+   await db.ref("matchQueue/"+user.uid).remove();
+  }catch(e){}
+ }
+}
+
+async function cleanup(stopCamera){
+ busy=false;
+ await stopSearching();
+ await leaveCurrentCall();
+
+ if(stopCamera&&localStream){
+  localStream.getTracks().forEach(t=>t.stop());
+  localStream=null;
+  $("localVideo").srcObject=null;
+ }
+}
+
 async function findSomeone(){
  const user=auth.currentUser;
+
  if(!user)return say("Please login first.");
- if(starting||activeCall)return;
- starting=true;
+ if(busy)return;
+
+ busy=true;
 
  try{
-  await startCamera();
+  await stopSearching();
   await leaveCurrentCall();
+  await startCamera();
 
-  const uid=user.uid;
-  queueRef=db.ref("matchQueue/"+uid);
-  await queueRef.set({
-   uid,
+  searching=true;
+
+  const myUid=user.uid;
+
+  await db.ref("matchQueue/"+myUid).set({
+   uid:myUid,
    status:"waiting",
    joinedAt:firebase.database.ServerValue.TIMESTAMP
   });
 
   say("Searching for someone... Please wait.");
 
-  if(queueListener)db.ref("matchQueue").off("value",queueListener);
-
   queueListener=async snapshot=>{
-   if(!auth.currentUser||auth.currentUser.uid!==uid||activeCall||!starting)return;
+   if(!searching||busy===false||currentCallId)return;
 
    const entries=snapshot.val()||{};
+
    const others=Object.values(entries).filter(x=>
-    x&&x.uid&&x.uid!==uid&&x.status==="waiting"
+    x&&x.uid&&x.uid!==myUid&&x.status==="waiting"
    );
 
    if(!others.length)return;
 
    others.sort((a,b)=>(a.joinedAt||0)-(b.joinedAt||0));
+
    const other=others[0];
 
-   // Only one side creates the call for this pair.
-   if(uid.localeCompare(other.uid)<0){
-    await createOutgoingCall(uid,other.uid);
+   // The user with the smaller UID creates the call.
+   if(myUid.localeCompare(other.uid)<0){
+    await createOutgoingCall(myUid,other.uid);
    }
   };
 
@@ -257,39 +361,34 @@ async function findSomeone(){
 
  }catch(e){
   say("Error: "+e.message);
-  starting=false;
+  searching=false;
+  busy=false;
  }
 }
 
 async function createOutgoingCall(myUid,otherUid){
- if(!starting||activeCall)return;
-
- const ids=[myUid,otherUid].sort();
- const callId=ids[0]+"_"+ids[1];
- const ref=db.ref("calls/"+callId);
-
- const initial={
-  caller:myUid,
-  callee:otherUid,
-  status:"starting",
-  createdAt:firebase.database.ServerValue.TIMESTAMP
- };
-
- const result=await ref.transaction(current=>{
-  if(current===null)return initial;
-  return;
- });
-
- if(!result.committed){
-  say("Matching is busy. Searching again...");
-  return;
- }
-
- currentCallId=callId;
- currentCallRef=ref;
+ if(!searching||currentCallId)return;
 
  try{
-  await queueRef.remove();
+  busy=true;
+
+  const callId=db.ref("calls").push().key;
+  const ref=db.ref("calls/"+callId);
+
+  currentCallId=callId;
+  currentCallRef=ref;
+
+  stopQueueListener();
+
+  await db.ref("matchQueue/"+myUid).remove();
+
+  await ref.set({
+   caller:myUid,
+   callee:otherUid,
+   status:"calling",
+   createdAt:firebase.database.ServerValue.TIMESTAMP
+  });
+
   const pc=createPeer();
 
   pc.onicecandidate=e=>{
@@ -302,33 +401,46 @@ async function createOutgoingCall(myUid,otherUid){
   await pc.setLocalDescription(offer);
 
   await ref.update({
-   offer:{type:offer.type,sdp:offer.sdp},
+   offer:{
+    type:offer.type,
+    sdp:offer.sdp
+   },
    status:"ringing"
   });
 
   answerListener=ref.child("answer").on("value",async snap=>{
    if(!snap.exists()||!peer||peer.currentRemoteDescription)return;
+
    try{
     await peer.setRemoteDescription(
      new RTCSessionDescription(snap.val())
     );
-   }catch(e){console.log(e);}
+   }catch(e){
+    console.log(e);
+   }
   });
 
-  candidateListener=ref.child("calleeCandidates").on("child_added",async snap=>{
+  calleeCandidateListener=ref.child("calleeCandidates").on("child_added",async snap=>{
    if(!snap.exists()||!peer)return;
+
    try{
-    await peer.addIceCandidate(new RTCIceCandidate(snap.val()));
-   }catch(e){console.log(e);}
+    await peer.addIceCandidate(
+     new RTCIceCandidate(snap.val())
+    );
+   }catch(e){
+    console.log(e);
+   }
   });
 
-  starting=false;
-  say("Calling another person... Waiting for them to connect.");
+  searching=false;
+  busy=false;
+  say("Calling someone... Waiting for connection.");
 
  }catch(e){
   say("Call error: "+e.message);
   await leaveCurrentCall();
-  starting=false;
+  searching=false;
+  busy=false;
  }
 }
 
@@ -338,34 +450,48 @@ function listenForCalls(){
 
  const calls=db.ref("calls");
 
- if(callsListener)calls.off("child_added",callsListener);
+ if(callsListener){
+  calls.off("value",callsListener);
+ }
 
- callsListener=async snap=>{
-  const data=snap.val();
-  if(!data||data.callee!==user.uid||!data.offer)return;
-  if(handledCalls[snap.key]||activeCall||!starting&&currentCallId)return;
+ callsListener=async snapshot=>{
+  if(!searching||currentCallId||busy)return;
 
-  handledCalls[snap.key]=true;
-  await acceptIncomingCall(snap.key,data);
+  const entries=snapshot.val()||{};
+
+  for(const [callId,data] of Object.entries(entries)){
+   if(!data||data.callee!==user.uid||!data.offer)continue;
+   if(handledCalls[callId])continue;
+
+   handledCalls[callId]=true;
+   await acceptIncomingCall(callId,data);
+   break;
+  }
  };
 
- calls.on("child_added",callsListener);
+ calls.on("value",callsListener);
 }
 
 async function acceptIncomingCall(callId,data){
+ if(currentCallId||!searching)return;
+
  try{
-  starting=true;
+  busy=true;
+  searching=false;
   currentCallId=callId;
   currentCallRef=db.ref("calls/"+callId);
 
-  await startCamera();
-  await db.ref("matchQueue/"+auth.currentUser.uid).remove();
+  stopQueueListener();
 
+  await db.ref("matchQueue/"+auth.currentUser.uid).remove();
+  await startCamera();
+
+  const ref=currentCallRef;
   const pc=createPeer();
 
   pc.onicecandidate=e=>{
    if(e.candidate){
-    currentCallRef.child("calleeCandidates").push(e.candidate.toJSON());
+    ref.child("calleeCandidates").push(e.candidate.toJSON());
    }
   };
 
@@ -376,107 +502,68 @@ async function acceptIncomingCall(callId,data){
   const answer=await pc.createAnswer();
   await pc.setLocalDescription(answer);
 
-  await currentCallRef.update({
-   answer:{type:answer.type,sdp:answer.sdp},
+  await ref.update({
+   answer:{
+    type:answer.type,
+    sdp:answer.sdp
+   },
    status:"connected"
   });
 
-  candidateListener=currentCallRef.child("callerCandidates").on("child_added",async snap=>{
+  callerCandidateListener=ref.child("callerCandidates").on("child_added",async snap=>{
    if(!snap.exists()||!peer)return;
+
    try{
-    await peer.addIceCandidate(new RTCIceCandidate(snap.val()));
-   }catch(e){console.log(e);}
+    await peer.addIceCandidate(
+     new RTCIceCandidate(snap.val())
+    );
+   }catch(e){
+    console.log(e);
+   }
   });
 
-  starting=false;
-  say("Connecting to someone...");
+  busy=false;
+  say("Answer sent. Connecting video...");
 
  }catch(e){
   say("Could not connect: "+e.message);
-  starting=false;
+  busy=false;
   await leaveCurrentCall();
- }
-}
-
-async function leaveCurrentCall(){
- const user=auth.currentUser;
-
- if(currentCallRef){
-  if(answerListener){
-   currentCallRef.child("answer").off("value",answerListener);
-  }
-  if(candidateListener){
-   currentCallRef.child("callerCandidates").off("child_added",candidateListener);
-   currentCallRef.child("calleeCandidates").off("child_added",candidateListener);
-  }
-  try{await currentCallRef.remove();}catch(e){}
- }
-
- if(peer){
-  peer.ontrack=null;
-  peer.onicecandidate=null;
-  peer.close();
-  peer=null;
- }
-
- if(currentCallId)handledCalls[currentCallId]=true;
-
- currentCallId=null;
- currentCallRef=null;
- answerListener=null;
- candidateListener=null;
- activeCall=false;
-
- $("remoteVideo").srcObject=null;
-
- if(user){
-  try{await db.ref("matchQueue/"+user.uid).remove();}catch(e){}
- }
-}
-
-async function cleanup(stopCamera=true){
- starting=false;
-
- if(queueListener){
-  db.ref("matchQueue").off("value",queueListener);
-  queueListener=null;
- }
-
- if(callsListener){
-  db.ref("calls").off("child_added",callsListener);
-  callsListener=null;
- }
-
- await leaveCurrentCall();
-
- if(stopCamera&&localStream){
-  localStream.getTracks().forEach(t=>t.stop());
-  localStream=null;
-  $("localVideo").srcObject=null;
  }
 }
 
 $("findBtn").onclick=findSomeone;
 
 $("nextBtn").onclick=async()=>{
- say("Finding the next person...");
+ say("Finding next person...");
+ await stopSearching();
  await leaveCurrentCall();
- starting=false;
+ busy=false;
  await findSomeone();
 };
 
 $("muteBtn").onclick=()=>{
  if(!localStream)return say("Turn on camera first.");
+
  const tracks=localStream.getAudioTracks();
+ if(!tracks.length)return;
+
  tracks.forEach(t=>t.enabled=!t.enabled);
- $("muteBtn").textContent=tracks[0]?.enabled?"Mute Microphone":"Unmute Microphone";
+
+ $("muteBtn").textContent=
+  tracks[0].enabled?"Mute Microphone":"Unmute Microphone";
 };
 
 $("cameraToggle").onclick=()=>{
  if(!localStream)return say("Turn on camera first.");
+
  const tracks=localStream.getVideoTracks();
+ if(!tracks.length)return;
+
  tracks.forEach(t=>t.enabled=!t.enabled);
- $("cameraToggle").textContent=tracks[0]?.enabled?"Turn Camera Off":"Turn Camera On";
+
+ $("cameraToggle").textContent=
+  tracks[0].enabled?"Turn Camera Off":"Turn Camera On";
 };
 
 $("endBtn").onclick=async()=>{
@@ -489,6 +576,7 @@ $("logoutBtn").onclick=async()=>{
  await auth.signOut();
  say("Logged out.");
 };
+
 </script>
 </body>
 </html>
