@@ -50,6 +50,18 @@ video{
 .profile-box h3{text-align:center;color:#ff4f8b}
 .profile-info{line-height:1.9;color:#f3ead9}
 .small-note{font-size:12px;color:#b8cbc5}
+.photo-area{text-align:center;margin:15px 0}
+.profile-photo{
+ width:120px;height:120px;border-radius:50%;
+ object-fit:cover;border:3px solid #ff4f8b;
+ background:#31565b
+}
+.photo-preview{
+ width:110px;height:110px;border-radius:50%;
+ object-fit:cover;border:3px solid #ff4f8b;
+ display:block;margin:10px auto
+}
+.file-input{font-size:13px}
 </style>
 </head>
 
@@ -88,11 +100,17 @@ video{
  <!-- PROFILE DISPLAY -->
  <div id="profileDisplay" class="profile-box hidden">
   <h3>My Profile</h3>
+
+  <div class="photo-area">
+   <img id="showPhoto" class="profile-photo hidden" alt="Profile Photo">
+  </div>
+
   <div class="profile-info">
    <div><b>Name:</b> <span id="showName"></span></div>
    <div><b>Age:</b> <span id="showAge"></span></div>
    <div><b>Gender:</b> <span id="showGender"></span></div>
   </div>
+
   <button class="secondary" id="editProfileBtn">Edit Profile</button>
  </div>
 
@@ -112,9 +130,26 @@ video{
    <option value="Other">Other</option>
   </select>
 
+  <div class="photo-area">
+   <p><b>Profile Photo</b></p>
+
+   <img id="photoPreview" class="photo-preview hidden" alt="Photo Preview">
+
+   <input
+    id="profilePhoto"
+    class="file-input"
+    type="file"
+    accept="image/jpeg,image/png,image/webp">
+
+   <p class="small-note">JPG, PNG or WebP | Maximum 2 MB</p>
+  </div>
+
   <button id="saveProfileBtn">Save Profile</button>
   <button class="secondary hidden" id="cancelEditBtn">Cancel</button>
-  <p class="small-note">RandomCall is currently intended for adults aged 18 and above.</p>
+
+  <p class="small-note">
+   RandomCall is currently intended for adults aged 18 and above.
+  </p>
  </div>
 
  <div id="callPanel" class="hidden">
@@ -164,6 +199,13 @@ const auth=firebase.auth();
 const db=firebase.database();
 const $=id=>document.getElementById(id);
 const say=t=>$("message").textContent=t;
+
+/* CLOUDINARY CONFIG */
+const CLOUDINARY_NAME="fqmkmqkw";
+const CLOUDINARY_PRESET="randomcall_profile";
+
+let selectedPhoto=null;
+let previewURL=null;
 
 let localStream=null;
 let peer=null;
@@ -262,11 +304,98 @@ $("guestBtn").onclick=async()=>{
  }
 };
 
+/* PROFILE PHOTO PREVIEW */
+
+function clearPhotoPreview(){
+
+ if(previewURL){
+  URL.revokeObjectURL(previewURL);
+  previewURL=null;
+ }
+
+ $("photoPreview").src="";
+ $("photoPreview").classList.add("hidden");
+}
+
+$("profilePhoto").onchange=()=>{
+
+ const file=$("profilePhoto").files[0];
+
+ selectedPhoto=null;
+ clearPhotoPreview();
+
+ if(!file)return;
+
+ const allowedTypes=[
+  "image/jpeg",
+  "image/png",
+  "image/webp"
+ ];
+
+ if(!allowedTypes.includes(file.type)){
+  say("Please select JPG, PNG or WebP image.");
+  $("profilePhoto").value="";
+  return;
+ }
+
+ if(file.size>2*1024*1024){
+  say("Photo must be smaller than 2 MB.");
+  $("profilePhoto").value="";
+  return;
+ }
+
+ selectedPhoto=file;
+
+ previewURL=URL.createObjectURL(file);
+
+ $("photoPreview").src=previewURL;
+ $("photoPreview").classList.remove("hidden");
+
+ say("Photo selected. Save your profile.");
+};
+
+/* UPLOAD PHOTO TO CLOUDINARY */
+
+async function uploadProfilePhoto(file){
+
+ const formData=new FormData();
+
+ formData.append("file",file);
+ formData.append("upload_preset",CLOUDINARY_PRESET);
+
+ const response=await fetch(
+  "https://api.cloudinary.com/v1_1/"+
+  CLOUDINARY_NAME+"/image/upload",
+  {
+   method:"POST",
+   body:formData
+  }
+ );
+
+ const result=await response.json();
+
+ if(!response.ok){
+  throw new Error(
+   result.error?.message||"Photo upload failed."
+  );
+ }
+
+ if(!result.secure_url){
+  throw new Error("Cloudinary did not return a photo URL.");
+ }
+
+ return result.secure_url;
+}
+
 /* PROFILE SYSTEM */
 
 function showProfileForm(profile){
 
  editingProfile=!!profile;
+
+ selectedPhoto=null;
+ $("profilePhoto").value="";
+ clearPhotoPreview();
 
  $("profileHeading").textContent=
   profile?"Edit Your Profile":"Create Your Profile";
@@ -274,6 +403,11 @@ function showProfileForm(profile){
  $("profileName").value=profile?.name||"";
  $("profileAge").value=profile?.age||"";
  $("profileGender").value=profile?.gender||"";
+
+ if(profile?.photoURL){
+  $("photoPreview").src=profile.photoURL;
+  $("photoPreview").classList.remove("hidden");
+ }
 
  $("profileDisplay").classList.add("hidden");
  $("profileForm").classList.remove("hidden");
@@ -289,6 +423,14 @@ function displayProfile(profile){
  $("showName").textContent=profile.name;
  $("showAge").textContent=profile.age;
  $("showGender").textContent=profile.gender;
+
+ if(profile.photoURL){
+  $("showPhoto").src=profile.photoURL;
+  $("showPhoto").classList.remove("hidden");
+ }else{
+  $("showPhoto").src="";
+  $("showPhoto").classList.add("hidden");
+ }
 
  $("welcome").textContent="Welcome, "+profile.name;
 
@@ -309,7 +451,8 @@ async function loadProfile(user){
    displayProfile({
     name:data.name,
     age:data.age,
-    gender:data.gender
+    gender:data.gender,
+    photoURL:data.photoURL||""
    });
 
   }else{
@@ -321,7 +464,8 @@ async function loadProfile(user){
    showProfileForm({
     name:fallbackName,
     age:"",
-    gender:""
+    gender:"",
+    photoURL:data.photoURL||""
    });
 
    editingProfile=false;
@@ -364,7 +508,20 @@ $("saveProfileBtn").onclick=async()=>{
   return;
  }
 
+ const saveButton=$("saveProfileBtn");
+
  try{
+
+  saveButton.disabled=true;
+
+  let photoURL=currentProfile?.photoURL||"";
+
+  if(selectedPhoto){
+
+   say("Uploading profile photo... Please wait.");
+
+   photoURL=await uploadProfilePhoto(selectedPhoto);
+  }
 
   say("Saving profile...");
 
@@ -372,16 +529,32 @@ $("saveProfileBtn").onclick=async()=>{
    name:name,
    age:age,
    gender:gender,
+   photoURL:photoURL,
    profileUpdatedAt:firebase.database.ServerValue.TIMESTAMP
   });
 
-  displayProfile({name,age,gender});
+  const updatedProfile={
+   name:name,
+   age:age,
+   gender:gender,
+   photoURL:photoURL
+  };
+
+  selectedPhoto=null;
+  $("profilePhoto").value="";
+  clearPhotoPreview();
+
+  displayProfile(updatedProfile);
 
   say("Profile saved successfully!");
 
  }catch(e){
 
   say("Profile save failed: "+e.message);
+
+ }finally{
+
+  saveButton.disabled=false;
  }
 };
 
@@ -392,6 +565,9 @@ $("editProfileBtn").onclick=()=>{
 
 $("cancelEditBtn").onclick=()=>{
  if(currentProfile){
+  selectedPhoto=null;
+  $("profilePhoto").value="";
+  clearPhotoPreview();
   displayProfile(currentProfile);
   say("Changes cancelled.");
  }
