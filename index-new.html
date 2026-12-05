@@ -1,0 +1,232 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RandomCall</title>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0f2a2e;color:#f3ead9;font-family:Arial,sans-serif;padding:20px;min-height:100vh;display:flex;align-items:center;justify-content:center}
+.card{width:100%;max-width:440px;background:#16393e;padding:24px;border-radius:20px;text-align:center}
+h1{color:#ff4f8b}
+p{color:#b8cbc5}
+input{width:100%;padding:14px;margin:8px 0;border:1px solid #527078;border-radius:10px;background:#0f2a2e;color:white;font-size:16px}
+button{width:100%;padding:14px;margin:7px 0;border:0;border-radius:10px;background:#ff4f8b;color:white;font-size:16px;font-weight:bold}
+.secondary{background:#31565b}
+.danger{background:#e5484d}
+.hidden{display:none!important}
+.videos{display:grid;gap:10px;margin:15px 0}
+video{width:100%;background:#000;border-radius:12px;aspect-ratio:4/3;object-fit:cover}
+#message{min-height:24px;color:#ffb5c9;font-size:14px}
+</style>
+</head>
+<body>
+<div class="card">
+<h1>RandomCall ❤️</h1>
+<p>Meet new people. Make new friends.</p>
+
+<div id="auth">
+ <div id="signup">
+  <h3>Create Account</h3>
+  <input id="name" placeholder="Your Name">
+  <input id="email" type="email" placeholder="Email Address">
+  <input id="password" type="password" placeholder="Password (6+ characters)">
+  <button id="signupBtn">Sign Up</button>
+  <button class="secondary" id="toLogin">Already have an account? Login</button>
+ </div>
+ <div id="login" class="hidden">
+  <h3>Welcome Back</h3>
+  <input id="loginEmail" type="email" placeholder="Email Address">
+  <input id="loginPassword" type="password" placeholder="Password">
+  <button id="loginBtn">Login</button>
+  <button class="secondary" id="toSignup">Create Account</button>
+ </div>
+ <button class="secondary" id="guestBtn">Continue as Guest</button>
+</div>
+
+<div id="home" class="hidden">
+ <h2 id="welcome">Welcome!</h2>
+ <p>Ready to meet someone new?</p>
+ <button id="cameraBtn">Turn On Camera</button>
+ <div class="videos">
+  <video id="localVideo" autoplay muted playsinline></video>
+  <video id="remoteVideo" autoplay playsinline></video>
+ </div>
+ <button id="findBtn">Find Someone</button>
+ <button class="secondary" id="muteBtn">Mute Microphone</button>
+ <button class="secondary" id="cameraToggle">Turn Camera Off</button>
+ <button class="danger" id="endBtn">End Call</button>
+ <button class="secondary" id="logoutBtn">Logout</button>
+</div>
+
+<p id="message"></p>
+</div>
+
+<script>
+const firebaseConfig={
+ apiKey:"AIzaSyBhg9tARfL5xQen_TwgpFBHi8Hz7F_r1I8",
+ authDomain:"randomcall-3d0fc.firebaseapp.com",
+ databaseURL:"https://randomcall-3d0fc-default-rtdb.asia-southeast1.firebasedatabase.app",
+ projectId:"randomcall-3d0fc",
+ storageBucket:"randomcall-3d0fc.firebasestorage.app",
+ messagingSenderId:"1087847939823",
+ appId:"1:1087847939823:web:1712d5e1fa0daeab69e51a"
+};
+
+firebase.initializeApp(firebaseConfig);
+const auth=firebase.auth();
+const db=firebase.database();
+const $=id=>document.getElementById(id);
+const say=t=>$("message").textContent=t;
+
+let localStream=null;
+let peer=null;
+
+$("toLogin").onclick=()=>{
+ $("signup").classList.add("hidden");
+ $("login").classList.remove("hidden");
+ say("");
+};
+$("toSignup").onclick=()=>{
+ $("login").classList.add("hidden");
+ $("signup").classList.remove("hidden");
+ say("");
+};
+
+$("signupBtn").onclick=async()=>{
+ const name=$("name").value.trim();
+ const email=$("email").value.trim();
+ const password=$("password").value;
+ if(!name||!email||password.length<6){
+  say("Enter name, email and password (6+ characters).");return;
+ }
+ try{
+  say("Creating account...");
+  const result=await auth.createUserWithEmailAndPassword(email,password);
+  await db.ref("users/"+result.user.uid).set({
+   name,email,
+   createdAt:firebase.database.ServerValue.TIMESTAMP
+  });
+  say("Account created!");
+ }catch(e){say(e.message);}
+};
+
+$("loginBtn").onclick=async()=>{
+ try{
+  say("Logging in...");
+  await auth.signInWithEmailAndPassword(
+   $("loginEmail").value.trim(),
+   $("loginPassword").value
+  );
+ }catch(e){say(e.message);}
+};
+
+$("guestBtn").onclick=async()=>{
+ try{
+  say("Connecting as guest...");
+  await auth.signInAnonymously();
+ }catch(e){say(e.message);}
+};
+
+auth.onAuthStateChanged(async user=>{
+ if(user){
+  $("auth").classList.add("hidden");
+  $("home").classList.remove("hidden");
+  let name=user.email||"Guest";
+  try{
+   const s=await db.ref("users/"+user.uid).once("value");
+   if(s.exists()&&s.val().name)name=s.val().name;
+  }catch(e){console.log(e);}
+  $("welcome").textContent="Welcome, "+name;
+ }else{
+  $("auth").classList.remove("hidden");
+  $("home").classList.add("hidden");
+ }
+});
+
+async function startCamera(){
+ try{
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+   throw new Error("Camera requires HTTPS and browser permission.");
+  }
+  if(localStream)return localStream;
+  localStream=await navigator.mediaDevices.getUserMedia({
+   audio:true,video:{facingMode:"user"}
+  });
+  $("localVideo").srcObject=localStream;
+  say("Camera and microphone are ready.");
+  return localStream;
+ }catch(e){
+  say("Camera error: "+e.message);
+  throw e;
+ }
+}
+
+$("cameraBtn").onclick=()=>startCamera().catch(()=>{});
+
+$("muteBtn").onclick=()=>{
+ if(!localStream)return say("Turn on camera first.");
+ const tracks=localStream.getAudioTracks();
+ if(!tracks.length)return say("No microphone track.");
+ tracks.forEach(t=>t.enabled=!t.enabled);
+ $("muteBtn").textContent=tracks[0].enabled?"Mute Microphone":"Unmute Microphone";
+};
+
+$("cameraToggle").onclick=()=>{
+ if(!localStream)return say("Turn on camera first.");
+ const tracks=localStream.getVideoTracks();
+ if(!tracks.length)return;
+ tracks.forEach(t=>t.enabled=!t.enabled);
+ $("cameraToggle").textContent=tracks[0].enabled?"Turn Camera Off":"Turn Camera On";
+};
+
+function createPeer(){
+ peer=new RTCPeerConnection({
+  iceServers:[
+   {urls:"stun:stun.l.google.com:19302"}
+  ]
+ });
+ localStream.getTracks().forEach(track=>{
+  peer.addTrack(track,localStream);
+ });
+ peer.ontrack=e=>{
+  $("remoteVideo").srcObject=e.streams[0];
+  $("remoteVideo").play().catch(()=>{});
+ };
+ return peer;
+}
+
+$("findBtn").onclick=async()=>{
+ try{
+  await startCamera();
+  say("Camera ready. Random matching backend is not connected yet.");
+ }catch(e){}
+};
+
+$("endBtn").onclick=()=>{
+ if(peer){peer.close();peer=null;}
+ if(localStream){
+  localStream.getTracks().forEach(t=>t.stop());
+  localStream=null;
+ }
+ $("localVideo").srcObject=null;
+ $("remoteVideo").srcObject=null;
+ say("Call ended.");
+};
+
+$("logoutBtn").onclick=async()=>{
+ if(peer){peer.close();peer=null;}
+ if(localStream){
+  localStream.getTracks().forEach(t=>t.stop());
+  localStream=null;
+ }
+ await auth.signOut();
+ say("Logged out.");
+};
+</script>
+</body>
+</html>
