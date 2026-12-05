@@ -27,6 +27,18 @@
 </head>
 <body>
 <script>
+<script>
+setTimeout(function(){
+var s=document.getElementById("status");
+if(s.textContent.indexOf("Signing in")===0){
+s.textContent="Checking connection...";
+fetch("https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=AIzaSyBhg9tARfL5xQen_TwgpFBHi8Hz7F_r1I8",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})
+.then(function(r){return r.json()})
+.then(function(j){s.textContent=j.error?("API error: "+j.error.message):"API OK. Sign-in server is reachable."})
+.catch(function(e){s.textContent="Network blocked: "+e.message});
+}
+},8000);
+</script>
 window.addEventListener("error",function(e){document.getElementById("status").textContent="Error: "+(e.message||("Failed to load "+(e.target.src||e.target.href||"")))},true);
 window.addEventListener("unhandledrejection",function(e){document.getElementById("status").textContent="Error: "+((e.reason&&e.reason.message)||e.reason)});
 </script>
