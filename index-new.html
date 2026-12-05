@@ -23,7 +23,7 @@ body{
 }
 h1{color:#ff4f8b}
 p{color:#b8cbc5}
-input{
+input,select{
  width:100%;padding:14px;margin:8px 0;
  border:1px solid #527078;border-radius:10px;
  background:#0f2a2e;color:white;font-size:16px
@@ -42,6 +42,14 @@ video{
  aspect-ratio:4/3;object-fit:cover
 }
 #message{min-height:24px;color:#ffb5c9;font-size:14px}
+.profile-box{
+ background:#0f2a2e;border:1px solid #527078;
+ padding:16px;border-radius:14px;margin:15px 0;
+ text-align:left
+}
+.profile-box h3{text-align:center;color:#ff4f8b}
+.profile-info{line-height:1.9;color:#f3ead9}
+.small-note{font-size:12px;color:#b8cbc5}
 </style>
 </head>
 
@@ -71,31 +79,66 @@ video{
  </div>
 
  <button class="secondary" id="guestBtn">Continue as Guest</button>
-
 </div>
 
 <div id="home" class="hidden">
 
  <h2 id="welcome">Welcome!</h2>
- <p>Meet someone new.</p>
 
- <div class="videos">
-  <div>
-   <p>Your Video</p>
-   <video id="localVideo" autoplay muted playsinline></video>
+ <!-- PROFILE DISPLAY -->
+ <div id="profileDisplay" class="profile-box hidden">
+  <h3>My Profile</h3>
+  <div class="profile-info">
+   <div><b>Name:</b> <span id="showName"></span></div>
+   <div><b>Age:</b> <span id="showAge"></span></div>
+   <div><b>Gender:</b> <span id="showGender"></span></div>
   </div>
-
-  <div>
-   <p>Other Person</p>
-   <video id="remoteVideo" autoplay playsinline></video>
-  </div>
+  <button class="secondary" id="editProfileBtn">Edit Profile</button>
  </div>
 
- <button id="findBtn">Find Someone</button>
- <button id="nextBtn" class="secondary">Next Person</button>
- <button id="muteBtn" class="secondary">Mute Microphone</button>
- <button id="cameraToggle" class="secondary">Turn Camera Off</button>
- <button id="endBtn" class="danger">End Call</button>
+ <!-- PROFILE FORM -->
+ <div id="profileForm" class="profile-box hidden">
+  <h3 id="profileHeading">Create Your Profile</h3>
+
+  <input id="profileName" placeholder="Enter Your Name">
+
+  <input id="profileAge" type="number"
+   placeholder="Your Age (18+)" min="18" max="99">
+
+  <select id="profileGender">
+   <option value="">Select Gender</option>
+   <option value="Male">Male</option>
+   <option value="Female">Female</option>
+   <option value="Other">Other</option>
+  </select>
+
+  <button id="saveProfileBtn">Save Profile</button>
+  <button class="secondary hidden" id="cancelEditBtn">Cancel</button>
+  <p class="small-note">RandomCall is currently intended for adults aged 18 and above.</p>
+ </div>
+
+ <div id="callPanel" class="hidden">
+  <p>Meet someone new.</p>
+
+  <div class="videos">
+   <div>
+    <p>Your Video</p>
+    <video id="localVideo" autoplay muted playsinline></video>
+   </div>
+
+   <div>
+    <p>Other Person</p>
+    <video id="remoteVideo" autoplay playsinline></video>
+   </div>
+  </div>
+
+  <button id="findBtn">Find Someone</button>
+  <button id="nextBtn" class="secondary">Next Person</button>
+  <button id="muteBtn" class="secondary">Mute Microphone</button>
+  <button id="cameraToggle" class="secondary">Turn Camera Off</button>
+  <button id="endBtn" class="danger">End Call</button>
+ </div>
+
  <button id="logoutBtn" class="secondary">Logout</button>
 
 </div>
@@ -142,6 +185,9 @@ let acceptingCall=false;
 
 let handledCalls={};
 let pendingCandidates=[];
+
+let currentProfile=null;
+let editingProfile=false;
 
 const rtcConfig={
  iceServers:[
@@ -216,23 +262,157 @@ $("guestBtn").onclick=async()=>{
  }
 };
 
+/* PROFILE SYSTEM */
+
+function showProfileForm(profile){
+
+ editingProfile=!!profile;
+
+ $("profileHeading").textContent=
+  profile?"Edit Your Profile":"Create Your Profile";
+
+ $("profileName").value=profile?.name||"";
+ $("profileAge").value=profile?.age||"";
+ $("profileGender").value=profile?.gender||"";
+
+ $("profileDisplay").classList.add("hidden");
+ $("profileForm").classList.remove("hidden");
+ $("callPanel").classList.add("hidden");
+
+ $("cancelEditBtn").classList.toggle("hidden",!profile);
+}
+
+function displayProfile(profile){
+
+ currentProfile=profile;
+
+ $("showName").textContent=profile.name;
+ $("showAge").textContent=profile.age;
+ $("showGender").textContent=profile.gender;
+
+ $("welcome").textContent="Welcome, "+profile.name;
+
+ $("profileDisplay").classList.remove("hidden");
+ $("profileForm").classList.add("hidden");
+ $("callPanel").classList.remove("hidden");
+}
+
+async function loadProfile(user){
+
+ try{
+
+  const snap=await db.ref("users/"+user.uid).once("value");
+  const data=snap.val()||{};
+
+  if(data.name&&data.age&&data.gender&&Number(data.age)>=18){
+
+   displayProfile({
+    name:data.name,
+    age:data.age,
+    gender:data.gender
+   });
+
+  }else{
+
+   const fallbackName=
+    data.name||user.displayName||
+    (user.email?user.email.split("@")[0]:"Guest");
+
+   showProfileForm({
+    name:fallbackName,
+    age:"",
+    gender:""
+   });
+
+   editingProfile=false;
+   $("profileHeading").textContent="Create Your Profile";
+   $("cancelEditBtn").classList.add("hidden");
+  }
+
+ }catch(e){
+
+  say("Could not load profile: "+e.message);
+  showProfileForm(null);
+ }
+}
+
+$("saveProfileBtn").onclick=async()=>{
+
+ const user=auth.currentUser;
+
+ if(!user){
+  say("Please login first.");
+  return;
+ }
+
+ const name=$("profileName").value.trim();
+ const age=Number($("profileAge").value);
+ const gender=$("profileGender").value;
+
+ if(!name){
+  say("Please enter your name.");
+  return;
+ }
+
+ if(!Number.isInteger(age)||age<18||age>99){
+  say("RandomCall is currently for users aged 18 to 99.");
+  return;
+ }
+
+ if(!gender){
+  say("Please select your gender.");
+  return;
+ }
+
+ try{
+
+  say("Saving profile...");
+
+  await db.ref("users/"+user.uid).update({
+   name:name,
+   age:age,
+   gender:gender,
+   profileUpdatedAt:firebase.database.ServerValue.TIMESTAMP
+  });
+
+  displayProfile({name,age,gender});
+
+  say("Profile saved successfully!");
+
+ }catch(e){
+
+  say("Profile save failed: "+e.message);
+ }
+};
+
+$("editProfileBtn").onclick=()=>{
+ showProfileForm(currentProfile);
+ say("Edit your profile.");
+};
+
+$("cancelEditBtn").onclick=()=>{
+ if(currentProfile){
+  displayProfile(currentProfile);
+  say("Changes cancelled.");
+ }
+};
+
+/* LOGIN STATE */
+
 auth.onAuthStateChanged(async user=>{
+
  if(user){
 
   $("auth").classList.add("hidden");
   $("home").classList.remove("hidden");
 
-  let name=user.email||"Guest";
+  $("profileDisplay").classList.add("hidden");
+  $("profileForm").classList.add("hidden");
+  $("callPanel").classList.add("hidden");
 
-  try{
-   const snap=await db.ref("users/"+user.uid).once("value");
+  say("Loading your profile...");
 
-   if(snap.exists()&&snap.val().name){
-    name=snap.val().name;
-   }
-  }catch(e){}
-
-  $("welcome").textContent="Welcome, "+name;
+  await loadProfile(user);
 
   listenForCalls();
 
@@ -244,6 +424,8 @@ auth.onAuthStateChanged(async user=>{
    db.ref("calls").off("value",callsListener);
    callsListener=null;
   }
+
+  currentProfile=null;
 
   $("auth").classList.remove("hidden");
   $("home").classList.add("hidden");
@@ -449,7 +631,6 @@ async function cleanup(stopCamera){
   localStream=null;
   $("localVideo").srcObject=null;
  }
-
 }
 
 /* START RANDOM MATCHING */
@@ -460,6 +641,12 @@ async function findSomeone(){
 
  if(!user){
   say("Please login first.");
+  return;
+ }
+
+ if(!currentProfile){
+  say("Please create your profile first.");
+  showProfileForm(null);
   return;
  }
 
@@ -532,7 +719,6 @@ function tryMatch(snapshot){
 
  const other=others[0];
 
- // Only one user creates the call.
  if(user.uid.localeCompare(other.uid)<0){
   createOutgoingCall(user.uid,other.uid);
  }
@@ -581,7 +767,6 @@ async function createOutgoingCall(myUid,otherUid){
 
   await pc.setLocalDescription(offer);
 
-  // Listen for answer before publishing the offer.
   answerListener=callRef.child("answer").on("value",async snap=>{
 
    if(!snap.exists()||!peer)return;
@@ -703,7 +888,6 @@ async function acceptIncomingCall(callId,data){
    }
   };
 
-  // Listen for caller candidates before remote description.
   callerCandidateListener=
    ref.child("callerCandidates").on("child_added",snap=>{
 
@@ -830,4 +1014,3 @@ $("logoutBtn").onclick=async()=>{
 </script>
 </body>
 </html>
-
