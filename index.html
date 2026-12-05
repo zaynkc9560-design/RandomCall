@@ -18,7 +18,6 @@
   @media (prefers-reduced-motion:reduce){.orb.searching{animation:none}}
   #status{min-height:3em;margin:0 0 24px;font-size:1.05rem}
   button{font:inherit;font-weight:600;border:0;border-radius:999px;padding:16px 40px;color:#fff;cursor:pointer;min-width:220px}
-  button:focus-visible{outline:3px solid var(--text);outline-offset:3px}
   button:disabled{opacity:.5;cursor:not-allowed}
   #findBtn{background:var(--accent)}
   #endBtn{background:var(--stop)}
@@ -26,31 +25,26 @@
 </style>
 </head>
 <body>
-<script>
-setTimeout(function(){
-var s=document.getElementById("status");
-if(s.textContent.indexOf("Signing in")===0){
-s.textContent="Checking connection...";
-fetch("https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=AIzaSyBhg9tARfL5xQen_TwgpFBHi8Hz7F_r1I8",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})
-.then(function(r){return r.json()})
-.then(function(j){s.textContent=j.error?("API error: "+j.error.message):"API OK. Sign-in server is reachable."})
-.catch(function(e){s.textContent="Network blocked: "+e.message});
-}
-},8000);
-window.addEventListener("error",function(e){document.getElementById("status").textContent="Error: "+(e.message||("Failed to load "+(e.target.src||e.target.href||"")))},true);
-window.addEventListener("unhandledrejection",function(e){document.getElementById("status").textContent="Error: "+((e.reason&&e.reason.message)||e.reason)});
-</script>
+  <script>
+  window.addEventListener("error",function(e){var s=document.getElementById("status");if(s)s.textContent="Error: "+(e.message||("Failed to load "+((e.target&&(e.target.src||e.target.href))||"")))},true);
+  window.addEventListener("unhandledrejection",function(e){var s=document.getElementById("status");if(s)s.textContent="Error: "+((e.reason&&e.reason.message)||e.reason)});
+  </script>
   <h1>RandomCall</h1>
   <p class="sub">Talk to someone new, by voice.</p>
   <div id="orb" class="orb" aria-hidden="true"></div>
-  <p id="status" role="status" aria-live="polite">Signing in...</p>
+  <p id="status" role="status" aria-live="polite">Loading...</p>
   <button id="findBtn" disabled>Find someone</button>
   <button id="endBtn" class="hidden">End call</button>
   <audio id="remoteAudio" autoplay playsinline></audio>
 
 <script type="module">
+const $ = (id) => document.getElementById(id);
+const findBtn = $("findBtn"), endBtn = $("endBtn"), orb = $("orb"), statusEl = $("status"), remoteAudio = $("remoteAudio");
+function setStatus(t){ statusEl.textContent = t; }
+setStatus("Step 1: page started");
+
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+import { initializeAuth, inMemoryPersistence, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import {
   getFirestore, collection, doc, setDoc, addDoc, updateDoc, getDocs,
   query, where, limit, onSnapshot, runTransaction
@@ -66,16 +60,13 @@ const firebaseConfig = {
   measurementId: "G-39DSNMQKCY"
 };
 
+setStatus("Step 2: libraries loaded");
 const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
+const auth = initializeAuth(app, { persistence: inMemoryPersistence });
 const db = getFirestore(app);
-
-const $ = (id) => document.getElementById(id);
-const findBtn = $("findBtn"), endBtn = $("endBtn"), orb = $("orb"), statusEl = $("status"), remoteAudio = $("remoteAudio");
 
 let pc = null, roomRef = null, localStream = null, unsubs = [], pending = [];
 
-function setStatus(t){ statusEl.textContent = t; }
 function setUI(mode){
   orb.className = "orb" + (mode === "idle" ? "" : " " + mode);
   findBtn.classList.toggle("hidden", mode !== "idle");
@@ -83,13 +74,11 @@ function setUI(mode){
   endBtn.textContent = mode === "searching" ? "Cancel" : "End call";
 }
 
-signInAnonymously(auth).catch((e) => {
-  setStatus("Sign-in failed. Turn on Anonymous in Firebase > Authentication > Sign-in method.");
-  console.error(e);
-});
-onAuthStateChanged(auth, (user) => {
-  if (user) { findBtn.disabled = false; setStatus("Ready. Tap Find someone."); }
-});
+setStatus("Step 3: signing in...");
+signInAnonymously(auth)
+  .then(() => { findBtn.disabled = false; setStatus("Ready. Tap Find someone."); })
+  .catch((e) => { setStatus("Sign-in failed: " + (e.code || e.message)); });
+setTimeout(() => { if (findBtn.disabled && statusEl.textContent.indexOf("Step 3") === 0) setStatus("Step 3 is slow. Reload the page."); }, 10000);
 
 findBtn.addEventListener("click", findSomeone);
 endBtn.addEventListener("click", () => endCall(true, "Call ended."));
@@ -122,7 +111,7 @@ async function findSomeone(){
     await hostRoom(uid);
   } catch (e) {
     console.error(e);
-    endCall(false, "Something went wrong. Check Firestore rules and try again.");
+    endCall(false, "Something went wrong: " + (e.code || e.message));
   }
 }
 
@@ -204,4 +193,12 @@ async function endCall(notify, msg){
   remoteAudio.srcObject = null;
   pending = [];
   roomRef = null;
-  if (ref && notify) { try
+  if (ref && notify) { try { await updateDoc(ref, { status: "ended" }); } catch (e) {} }
+  setUI("idle");
+  setStatus(msg);
+}
+
+window.addEventListener("pagehide", () => { if (roomRef) endCall(true, ""); });
+</script>
+</body>
+</html>
