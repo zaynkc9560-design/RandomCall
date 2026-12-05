@@ -10,6 +10,11 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
 
+<script type="module">
+import * as LiveKitSDK from "https://cdn.jsdelivr.net/npm/livekit-client/+esm";
+window.LiveKitSDK = LiveKitSDK;
+</script>
+
 <style>
 *{box-sizing:border-box}
 body{
@@ -35,6 +40,7 @@ button{
 }
 .secondary{background:#31565b}
 .danger{background:#e5484d}
+.live-button{background:#e5484d}
 .hidden{display:none!important}
 .videos{display:grid;gap:10px;margin:15px 0}
 video{
@@ -62,6 +68,25 @@ video{
  display:block;margin:10px auto
 }
 .file-input{font-size:13px}
+.live-box{
+ background:#0f2a2e;border:1px solid #ff4f8b;
+ padding:16px;border-radius:14px;margin:15px 0
+}
+.live-box h3{color:#ff4f8b}
+.live-code{
+ font-size:17px;font-weight:bold;letter-spacing:1px;
+ color:#fff;background:#31565b;padding:13px;
+ border-radius:9px;overflow-wrap:anywhere
+}
+.live-videos{
+ display:grid;grid-template-columns:1fr;gap:12px;margin-top:12px
+}
+.live-videos video{
+ width:100%;min-height:180px;max-height:350px;
+ background:#000;border-radius:12px;object-fit:contain
+}
+.live-status{color:#ffb5c9;font-size:14px;min-height:20px}
+.live-audio{display:none}
 </style>
 </head>
 
@@ -151,6 +176,40 @@ video{
   <button id="endBtn" class="danger">End Call</button>
  </div>
 
+ <!-- LIVE STREAMING -->
+ <div id="livePanel" class="live-box hidden">
+  <h3>🔴 RandomCall Live</h3>
+  <p>Start your own live stream or watch another creator.</p>
+
+  <button id="startLiveBtn" class="live-button">🔴 Go Live</button>
+
+  <p>Or enter a Creator's Live Room Code:</p>
+  <input id="joinRoomCode" placeholder="Enter Live Room Code">
+  <button id="joinLiveBtn" class="secondary">Join Live</button>
+
+  <div id="liveRoomArea" class="hidden">
+   <p id="liveRoleText">Live Room</p>
+   <p>Your Room Code:</p>
+   <div id="liveRoomCode" class="live-code"></div>
+   <button id="copyLiveCodeBtn" class="secondary">Copy Room Code</button>
+
+   <div class="live-videos">
+    <div>
+     <p>Your Video</p>
+     <div id="liveLocalVideo"></div>
+    </div>
+    <div>
+     <p>Live Stream</p>
+     <div id="liveRemoteVideos"></div>
+    </div>
+   </div>
+
+   <div id="liveAudio" class="live-audio"></div>
+   <p id="liveStatus" class="live-status"></p>
+   <button id="leaveLiveBtn" class="danger">End Live / Leave Live</button>
+  </div>
+ </div>
+
  <button id="logoutBtn" class="secondary">Logout</button>
 </div>
 
@@ -175,8 +234,9 @@ const db=firebase.database();
 const $=id=>document.getElementById(id);
 const say=t=>$("message").textContent=t;
 
-/* CLOUDFLARE MATCHING BACKEND */
-const MATCH_API="https://tiny-art-ba65randomcall-backend.zaynkc9560.workers.dev/match";
+/* CLOUDFLARE BACKEND */
+const BACKEND_URL="https://tiny-art-ba65randomcall-backend.zaynkc9560.workers.dev";
+const MATCH_API=BACKEND_URL+"/match";
 
 /* CLOUDINARY */
 const CLOUDINARY_NAME="fqmkmqkw";
@@ -207,18 +267,22 @@ let currentProfile=null;
 let editingProfile=false;
 let matchedRoomId=null;
 
+/* LIVEKIT STATE */
+let liveRoom=null;
+let liveRoomName=null;
+let liveRole=null;
+let liveBusy=false;
+
 const rtcConfig={
  iceServers:[
   {urls:"stun:stun.l.google.com:19302"}
  ]
 };
 
-/* CLOUDFLARE API REQUEST */
+/* CLOUDFLARE MATCH REQUEST */
 
 async function matchRequest(action){
-
  const user=auth.currentUser;
-
  if(!user)throw new Error("Please login first.");
 
  const token=await user.getIdToken();
@@ -236,6 +300,32 @@ async function matchRequest(action){
 
  if(!response.ok){
   throw new Error(data.error||"Matching server error");
+ }
+
+ return data;
+}
+
+/* LIVEKIT BACKEND REQUEST */
+
+async function liveRequest(path,payload={}){
+ const user=auth.currentUser;
+ if(!user)throw new Error("Please login first.");
+
+ const token=await user.getIdToken();
+
+ const response=await fetch(BACKEND_URL+path,{
+  method:"POST",
+  headers:{
+   "Content-Type":"application/json",
+   "Authorization":"Bearer "+token
+  },
+  body:JSON.stringify(payload)
+ });
+
+ const data=await response.json();
+
+ if(!response.ok){
+  throw new Error(data.error||"Live server error");
  }
 
  return data;
@@ -388,6 +478,7 @@ function showProfileForm(profile){
  $("profileDisplay").classList.add("hidden");
  $("profileForm").classList.remove("hidden");
  $("callPanel").classList.add("hidden");
+ $("livePanel").classList.add("hidden");
 
  $("cancelEditBtn").classList.toggle("hidden",!profile);
 }
@@ -411,6 +502,7 @@ function displayProfile(profile){
  $("profileDisplay").classList.remove("hidden");
  $("profileForm").classList.add("hidden");
  $("callPanel").classList.remove("hidden");
+ $("livePanel").classList.remove("hidden");
 }
 
 async function loadProfile(user){
@@ -535,6 +627,7 @@ auth.onAuthStateChanged(async user=>{
   $("profileDisplay").classList.add("hidden");
   $("profileForm").classList.add("hidden");
   $("callPanel").classList.add("hidden");
+  $("livePanel").classList.add("hidden");
 
   say("Loading your profile...");
   await loadProfile(user);
@@ -683,7 +776,6 @@ async function handleBackendMatch(result){
   await createOutgoingCall(user.uid,result.peerUid);
  }else{
   say("Match found! Waiting for the other person...");
-  // Keep searching true so the incoming-call listener can accept the call.
  }
 }
 
@@ -768,6 +860,7 @@ async function cleanup(stopCamera){
 
  await stopSearching();
  await leaveCurrentCall();
+ await stopLive();
 
  if(stopCamera&&localStream){
   localStream.getTracks().forEach(t=>t.stop());
@@ -776,7 +869,7 @@ async function cleanup(stopCamera){
  }
 }
 
-/* START RANDOM MATCHING WITH CLOUDFLARE */
+/* START RANDOM MATCHING */
 
 async function findSomeone(){
  const user=auth.currentUser;
@@ -822,7 +915,6 @@ async function findSomeone(){
    checkMatchStatus();
   },2000);
 
-  // Check immediately too, in case a match happened during joining.
   await checkMatchStatus();
 
  }catch(e){
@@ -1001,6 +1093,228 @@ async function acceptIncomingCall(callId,data){
   await leaveCurrentCall();
  }
 }
+
+/* LIVE STREAMING FUNCTIONS */
+
+function clearLiveVideos(){
+ $("liveLocalVideo").innerHTML="";
+ $("liveRemoteVideos").innerHTML="";
+ $("liveAudio").innerHTML="";
+}
+
+function attachLiveTrack(track,container){
+ const element=track.attach();
+
+ if(track.kind==="video"){
+  element.autoplay=true;
+  element.playsInline=true;
+  element.className="live-video";
+  container.appendChild(element);
+ }else{
+  element.autoplay=true;
+  element.className="live-audio";
+  $("liveAudio").appendChild(element);
+ }
+
+ return element;
+}
+
+async function connectToLive(data){
+ if(!window.LiveKitSDK){
+  throw new Error("LiveKit SDK is still loading. Refresh and try again.");
+ }
+
+ if(liveRoom){
+  await stopLive();
+ }
+
+ const SDK=window.LiveKitSDK;
+ const room=new SDK.Room({
+  adaptiveStream:true,
+  dynacast:true
+ });
+
+ liveRoom=room;
+ liveRoomName=data.roomName;
+ liveRole=data.role;
+
+ clearLiveVideos();
+
+ $("liveRoomArea").classList.remove("hidden");
+ $("liveRoomCode").textContent=data.roomName;
+ $("liveRoleText").textContent=
+  data.role==="host"?"You are the Creator":"You are watching this Live";
+ $("liveStatus").textContent="Connecting to LiveKit...";
+
+ room.on(SDK.RoomEvent.TrackSubscribed,(track,publication,participant)=>{
+  if(!liveRoom)return;
+
+  if(track.kind==="video"){
+   attachLiveTrack(track,$("liveRemoteVideos"));
+  }else{
+   attachLiveTrack(track,$("liveAudio"));
+  }
+
+  $("liveStatus").textContent="Connected to live stream.";
+ });
+
+ room.on(SDK.RoomEvent.TrackUnsubscribed,(track)=>{
+  track.detach().forEach(element=>element.remove());
+ });
+
+ room.on(SDK.RoomEvent.ParticipantDisconnected,()=>{
+  $("liveStatus").textContent="A viewer or creator left the room.";
+ });
+
+ room.on(SDK.RoomEvent.Disconnected,()=>{
+  $("liveStatus").textContent="Live connection disconnected.";
+ });
+
+ await room.connect(data.serverUrl,data.token);
+
+ if(data.role==="host"){
+  $("liveStatus").textContent="Starting your camera and microphone...";
+
+  await room.localParticipant.setCameraEnabled(true);
+  await room.localParticipant.setMicrophoneEnabled(true);
+
+  for(const publication of room.localParticipant.videoTrackPublications.values()){
+   if(publication.track){
+    attachLiveTrack(publication.track,$("liveLocalVideo"));
+   }
+  }
+
+  $("liveStatus").textContent="You are LIVE! Share your room code.";
+ }else{
+  $("liveStatus").textContent="Connected! Waiting for the creator's video...";
+ }
+
+}
+
+async function startLive(){
+ if(liveBusy)return;
+
+ if(!auth.currentUser){
+  say("Please login first.");
+  return;
+ }
+
+ if(!currentProfile){
+  say("Please create your profile first.");
+  return;
+ }
+
+ if(searching||currentCallId||busy){
+  say("Please end your random video call before starting Live.");
+  return;
+ }
+
+ liveBusy=true;
+ $("startLiveBtn").disabled=true;
+
+ try{
+  say("Creating your Live Room...");
+
+  const data=await liveRequest("/live/create");
+
+  await connectToLive(data);
+
+  say("Your Live has started!");
+ }catch(e){
+  $("liveStatus").textContent="Live error: "+e.message;
+  say("Live error: "+e.message);
+  await stopLive();
+ }finally{
+  liveBusy=false;
+  $("startLiveBtn").disabled=false;
+ }
+}
+
+async function joinLive(){
+ if(liveBusy)return;
+
+ if(!auth.currentUser){
+  say("Please login first.");
+  return;
+ }
+
+ if(!currentProfile){
+  say("Please create your profile first.");
+  return;
+ }
+
+ if(searching||currentCallId||busy){
+  say("Please end your random video call before joining Live.");
+  return;
+ }
+
+ const roomName=$("joinRoomCode").value.trim();
+
+ if(!roomName){
+  say("Enter a Live Room Code.");
+  return;
+ }
+
+ liveBusy=true;
+ $("joinLiveBtn").disabled=true;
+
+ try{
+  say("Joining Live Room...");
+
+  const data=await liveRequest("/live/join",{roomName});
+
+  await connectToLive(data);
+
+  say("Joined Live Room!");
+ }catch(e){
+  $("liveStatus").textContent="Join error: "+e.message;
+  say("Join error: "+e.message);
+  await stopLive();
+ }finally{
+  liveBusy=false;
+  $("joinLiveBtn").disabled=false;
+ }
+}
+
+async function stopLive(){
+ const room=liveRoom;
+
+ liveRoom=null;
+ liveRoomName=null;
+ liveRole=null;
+
+ if(room){
+  try{
+   await room.disconnect();
+  }catch(e){
+   console.log("Live disconnect:",e);
+  }
+ }
+
+ clearLiveVideos();
+ $("liveRoomArea").classList.add("hidden");
+ $("liveStatus").textContent="";
+ $("joinRoomCode").value="";
+}
+
+$("startLiveBtn").onclick=startLive;
+$("joinLiveBtn").onclick=joinLive;
+
+$("leaveLiveBtn").onclick=async()=>{
+ await stopLive();
+ say("You left the Live Room.");
+};
+
+$("copyLiveCodeBtn").onclick=async()=>{
+ if(!liveRoomName)return;
+
+ try{
+  await navigator.clipboard.writeText(liveRoomName);
+  $("liveStatus").textContent="Room code copied!";
+ }catch(e){
+  $("liveStatus").textContent="Copy failed. Select and copy the room code.";
+ }
+};
 
 /* BUTTONS */
 
