@@ -27,7 +27,6 @@
 </head>
 <body>
 <script>
-<script>
 setTimeout(function(){
 var s=document.getElementById("status");
 if(s.textContent.indexOf("Signing in")===0){
@@ -38,7 +37,6 @@ fetch("https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=AIzaSyBhg9t
 .catch(function(e){s.textContent="Network blocked: "+e.message});
 }
 },8000);
-</script>
 window.addEventListener("error",function(e){document.getElementById("status").textContent="Error: "+(e.message||("Failed to load "+(e.target.src||e.target.href||"")))},true);
 window.addEventListener("unhandledrejection",function(e){document.getElementById("status").textContent="Error: "+((e.reason&&e.reason.message)||e.reason)});
 </script>
