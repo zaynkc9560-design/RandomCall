@@ -26,6 +26,10 @@
 </style>
 </head>
 <body>
+<script>
+window.addEventListener("error",function(e){document.getElementById("status").textContent="Error: "+(e.message||("Failed to load "+(e.target.src||e.target.href||"")))},true);
+window.addEventListener("unhandledrejection",function(e){document.getElementById("status").textContent="Error: "+((e.reason&&e.reason.message)||e.reason)});
+</script>
   <h1>RandomCall</h1>
   <p class="sub">Talk to someone new, by voice.</p>
   <div id="orb" class="orb" aria-hidden="true"></div>
