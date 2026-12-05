@@ -1,204 +1,853 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>RandomCall</title>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.umd.min.js"></script>
+
 <style>
-  :root{--bg:#0f2a2e;--panel:#16393e;--text:#f3ead9;--muted:#9db5b0;--accent:#ff4f8b;--stop:#e5484d}
-  *{box-sizing:border-box}
-  html,body{height:100%;margin:0}
-  body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center}
-  h1{font-size:2.2rem;margin:0 0 6px;letter-spacing:-.02em}
-  p.sub{margin:0 0 36px;color:var(--muted)}
-  .orb{width:140px;height:140px;border-radius:50%;background:var(--panel);border:3px solid var(--muted);margin-bottom:28px;transition:border-color .3s,background .3s}
-  .orb.searching{border-color:var(--accent);animation:pulse 1.4s ease-in-out infinite}
-  .orb.connected{border-color:#5ad39a;background:#1c4a46}
-  @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
-  @media (prefers-reduced-motion:reduce){.orb.searching{animation:none}}
-  #status{min-height:3em;margin:0 0 24px;font-size:1.05rem}
-  button{font:inherit;font-weight:600;border:0;border-radius:999px;padding:16px 40px;color:#fff;cursor:pointer;min-width:220px}
-  button:disabled{opacity:.5;cursor:not-allowed}
-  #findBtn{background:var(--accent)}
-  #endBtn{background:var(--stop)}
-  .hidden{display:none}
+:root{
+  --bg:#090711;--panel:#171326;--panel2:#211a35;
+  --purple:#9b65ff;--pink:#d65bff;--text:#f8f4ff;
+  --muted:#aaa0bd;--border:#302544;--red:#ff5575;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;background:radial-gradient(circle at top,#211438 0,#090711 48%);
+  color:var(--text);font-family:Arial,sans-serif;min-height:100vh;
+  padding:18px 14px 105px;
+}
+button,input,select{font:inherit}
+button{
+  border:0;border-radius:13px;padding:13px 16px;
+  background:linear-gradient(120deg,var(--purple),var(--pink));
+  color:white;font-weight:700;cursor:pointer;width:100%;margin:6px 0;
+}
+button:disabled{opacity:.5}
+button.secondary{background:var(--panel2);border:1px solid var(--border)}
+button.danger{background:#6e263d}
+input,select{
+  width:100%;padding:14px;margin:7px 0 12px;border-radius:12px;
+  border:1px solid var(--border);background:#0e0b18;color:white;outline:none;
+}
+label{display:block;text-align:left;color:var(--muted);font-size:13px;margin-top:8px}
+h1,h2,h3{margin:8px 0 14px}
+h1{font-size:27px}
+h2{font-size:22px}
+p{color:var(--muted);line-height:1.5}
+.card{
+  width:100%;max-width:480px;margin:0 auto 14px;padding:20px;
+  background:rgba(23,19,38,.96);border:1px solid var(--border);
+  border-radius:23px;box-shadow:0 12px 40px #0005;
+}
+.logo{
+  font-size:29px;font-weight:900;letter-spacing:-1px;
+  background:linear-gradient(90deg,#b58aff,#f18aff);
+  -webkit-background-clip:text;color:transparent;
+}
+.sub{color:var(--muted);font-size:13px}
+.hidden{display:none!important}
+.app-screen{display:none}
+.app-screen.active{display:block}
+.center{text-align:center}
+.avatar{
+  width:104px;height:104px;border-radius:50%;object-fit:cover;
+  border:3px solid var(--purple);background:#2b2140;
+}
+.profile-box{padding:16px;background:#100d1c;border:1px solid var(--border);border-radius:17px}
+.video-wrap{
+  position:relative;width:100%;aspect-ratio:4/3;background:#05040a;
+  border-radius:17px;overflow:hidden;border:1px solid var(--border);margin:12px 0;
+}
+video{width:100%;height:100%;object-fit:cover;background:#05040a}
+#localVideo{position:absolute;width:28%;height:28%;right:10px;bottom:10px;border:2px solid white;border-radius:12px;z-index:2}
+#remoteVideo{width:100%;height:100%}
+.status{
+  padding:11px;border-radius:12px;background:#100d1c;
+  border:1px solid var(--border);color:#cdb7ff;font-size:13px;margin:10px 0;
+}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.action-card{
+  background:linear-gradient(145deg,#251b3b,#151124);
+  border:1px solid var(--border);padding:17px;border-radius:17px;
+  text-align:left;min-height:115px;
+}
+.action-card strong{display:block;font-size:16px;margin:7px 0}
+.action-card span{font-size:25px}
+#bottomNav{
+  position:fixed;z-index:99;bottom:0;left:50%;transform:translateX(-50%);
+  width:100%;max-width:480px;display:grid;grid-template-columns:repeat(4,1fr);
+  background:#120e20;border-top:1px solid #38294f;
+  padding:9px 8px calc(9px + env(safe-area-inset-bottom));
+  box-shadow:0 -8px 25px #0008;
+}
+.nav-btn{
+  margin:0;padding:8px 2px;background:transparent;color:#9689ad;
+  border:0;border-radius:12px;font-size:11px;font-weight:600;
+  display:flex;flex-direction:column;align-items:center;gap:5px;
+}
+.nav-btn .ico{font-size:21px}
+.nav-btn.active{background:#2b2042;color:#c5a3ff}
+#message{max-width:480px;margin:10px auto;text-align:center}
+.live-video-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.live-video-grid video{width:100%;aspect-ratio:4/3;border-radius:12px}
+.small{font-size:12px;color:var(--muted)}
+hr{border:0;border-top:1px solid var(--border);margin:18px 0}
 </style>
 </head>
+
 <body>
-  <script>
-  window.addEventListener("error",function(e){var s=document.getElementById("status");if(s)s.textContent="Error: "+(e.message||("Failed to load "+((e.target&&(e.target.src||e.target.href))||"")))},true);
-  window.addEventListener("unhandledrejection",function(e){var s=document.getElementById("status");if(s)s.textContent="Error: "+((e.reason&&e.reason.message)||e.reason)});
-  </script>
-  <h1>RandomCall</h1>
-  <p class="sub">Talk to someone new, by voice.</p>
-  <div id="orb" class="orb" aria-hidden="true"></div>
-  <p id="status" role="status" aria-live="polite">Loading...</p>
-  <button id="findBtn" disabled>Find someone</button>
-  <button id="endBtn" class="hidden">End call</button>
-  <audio id="remoteAudio" autoplay playsinline></audio>
 
-<script type="module">
-const $ = (id) => document.getElementById(id);
-const findBtn = $("findBtn"), endBtn = $("endBtn"), orb = $("orb"), statusEl = $("status"), remoteAudio = $("remoteAudio");
-function setStatus(t){ statusEl.textContent = t; }
-setStatus("Step 1: page started");
+<div class="card center" id="auth">
+  <div class="logo">RandomCall</div>
+  <p>Meet new people. Talk. Go Live.</p>
 
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { initializeAuth, inMemoryPersistence, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-import {
-  getFirestore, collection, doc, setDoc, addDoc, updateDoc, getDocs,
-  query, where, limit, onSnapshot, runTransaction
-} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+  <div id="signup">
+    <h2>Create Account</h2>
+    <label>Your Name</label>
+    <input id="name" placeholder="Enter your name">
+    <label>Email</label>
+    <input id="email" type="email" placeholder="Email address">
+    <label>Password</label>
+    <input id="password" type="password" placeholder="At least 6 characters">
+    <button id="signupBtn">Create Account</button>
+    <button class="secondary" id="toLogin">Already have an account? Login</button>
+  </div>
+
+  <div id="login" class="hidden">
+    <h2>Welcome Back</h2>
+    <label>Email</label>
+    <input id="loginEmail" type="email" placeholder="Email address">
+    <label>Password</label>
+    <input id="loginPassword" type="password" placeholder="Password">
+    <button id="loginBtn">Login</button>
+    <button class="secondary" id="toSignup">Create new account</button>
+  </div>
+
+  <button class="secondary" id="guestBtn">Continue as Guest</button>
+</div>
+
+<div id="home" class="hidden">
+  <div class="card">
+    <div class="logo">RandomCall</div>
+    <div class="sub">Your world. Your conversations.</div>
+    <div id="message" class="status">Welcome to RandomCall</div>
+  </div>
+
+  <!-- HOME SCREEN -->
+  <section class="app-screen active" data-screen="dashboard">
+    <div class="card">
+      <h1 id="welcome">Welcome 👋</h1>
+      <p>What would you like to do today?</p>
+      <div class="grid2">
+        <button class="action-card" id="homeCallBtn">
+          <span>📹</span><strong>Random Call</strong>
+          <small class="small">Meet someone new</small>
+        </button>
+        <button class="action-card" id="homeLiveBtn">
+          <span>🔴</span><strong>Go Live</strong>
+          <small class="small">Start or join a live room</small>
+        </button>
+        <button class="action-card" id="homeProfileBtn">
+          <span>👤</span><strong>My Profile</strong>
+          <small class="small">Edit your details</small>
+        </button>
+        <button class="action-card" id="homeLogoutBtn">
+          <span>🚪</span><strong>Logout</strong>
+          <small class="small">Sign out of account</small>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- CALL SCREEN -->
+  <section class="app-screen" data-screen="call">
+    <div class="card center" id="callPanel">
+      <h2>📹 Random Video Call</h2>
+      <p>Tap Find Someone to start matching.</p>
+      <div class="video-wrap">
+        <video id="remoteVideo" autoplay playsinline></video>
+        <video id="localVideo" autoplay muted playsinline></video>
+      </div>
+      <div id="callStatus" class="status">Ready to connect</div>
+      <button id="findBtn">Find Someone</button>
+      <div class="grid2">
+        <button class="secondary" id="nextBtn">Next Person</button>
+        <button class="secondary" id="muteBtn">Mute Mic</button>
+        <button class="secondary" id="cameraToggle">Turn Camera Off</button>
+        <button class="danger" id="endBtn">End Call</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- LIVE SCREEN -->
+  <section class="app-screen" data-screen="live">
+    <div class="card center" id="livePanel">
+      <h2>🔴 Live Streaming</h2>
+      <p>Start your own live room or join a room using its code.</p>
+      <button id="startLiveBtn">Start Live</button>
+      <hr>
+      <label>Enter Live Room Code</label>
+      <input id="joinRoomCode" placeholder="Enter room code">
+      <button class="secondary" id="joinLiveBtn">Join Live</button>
+
+      <div id="liveRoomArea" class="hidden">
+        <div class="status">
+          <div id="liveRoleText">Live room</div>
+          <strong id="liveRoomCode"></strong>
+          <button class="secondary" id="copyLiveCodeBtn">Copy Room Code</button>
+        </div>
+        <div class="video-wrap">
+          <video id="liveLocalVideo" autoplay muted playsinline></video>
+        </div>
+        <div id="liveRemoteVideos" class="live-video-grid"></div>
+        <audio id="liveAudio" autoplay></audio>
+        <div id="liveStatus" class="status">Connecting...</div>
+        <button class="danger" id="leaveLiveBtn">Leave Live</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- PROFILE SCREEN -->
+  <section class="app-screen" data-screen="profile">
+    <div class="card center">
+      <h2>👤 My Profile</h2>
+      <div id="profileDisplay" class="profile-box">
+        <img id="showPhoto" class="avatar" alt="Profile photo">
+        <h2 id="showName">Your Name</h2>
+        <p><span id="showAge"></span> · <span id="showGender"></span></p>
+        <button id="editProfileBtn">Edit Profile</button>
+      </div>
+
+      <div id="profileForm" class="hidden">
+        <h3 id="profileHeading">Create your profile</h3>
+        <label>Name</label>
+        <input id="profileName" placeholder="Your name">
+        <label>Age (18+)</label>
+        <input id="profileAge" type="number" min="18" max="99" placeholder="Your age">
+        <label>Gender</label>
+        <select id="profileGender">
+          <option value="">Select gender</option>
+          <option value="Male">Male</option>
+          <option value="Female">Female</option>
+          <option value="Other">Other</option>
+        </select>
+        <label>Profile Photo</label>
+        <input id="profilePhoto" type="file" accept="image/png,image/jpeg,image/webp">
+        <img id="photoPreview" class="avatar hidden" alt="Preview">
+        <button id="saveProfileBtn">Save Profile</button>
+        <button class="secondary" id="cancelEditBtn">Cancel</button>
+      </div>
+      <hr>
+      <button class="danger" id="logoutBtn">Logout</button>
+    </div>
+  </section>
+</div>
+
+<nav id="bottomNav" class="hidden">
+  <button class="nav-btn active" data-tab="dashboard"><span class="ico">⌂</span>Home</button>
+  <button class="nav-btn" data-tab="call"><span class="ico">📹</span>Calling</button>
+  <button class="nav-btn" data-tab="live"><span class="ico">🔴</span>Live</button>
+  <button class="nav-btn" data-tab="profile"><span class="ico">👤</span>Profile</button>
+</nav>
+
+<script>
+/* ---------------- FIREBASE CONFIG ---------------- */
 
 const firebaseConfig = {
   apiKey: "AIzaSyBhg9tARfL5xQen_TwgpFBHi8Hz7F_r1I8",
   authDomain: "randomcall-3d0fc.firebaseapp.com",
+  databaseURL: "https://randomcall-3d0fc-default-rtdb.asia-southeast1.firebasedatabase.app",
   projectId: "randomcall-3d0fc",
   storageBucket: "randomcall-3d0fc.firebasestorage.app",
   messagingSenderId: "1087847939823",
-  appId: "1:1087847939823:web:1712d5e1fa0daeab69e51a",
-  measurementId: "G-39DSNMQKCY"
+  appId: "1:1087847939823:web:1712d5e1fa0daeab69e51a"
 };
 
-setStatus("Step 2: libraries loaded");
-const app = initializeApp(firebaseConfig);
-const auth = initializeAuth(app, { persistence: inMemoryPersistence });
-const db = getFirestore(app);
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.database();
 
-let pc = null, roomRef = null, localStream = null, unsubs = [], pending = [];
+const BACKEND_URL = "https://tiny-art-ba65randomcall-backend.zaynkc9560.workers.dev";
+const MATCH_API = BACKEND_URL + "/match";
 
-function setUI(mode){
-  orb.className = "orb" + (mode === "idle" ? "" : " " + mode);
-  findBtn.classList.toggle("hidden", mode !== "idle");
-  endBtn.classList.toggle("hidden", mode === "idle");
-  endBtn.textContent = mode === "searching" ? "Cancel" : "End call";
+const CLOUDINARY_URL = "https://api.cloudinary.com/v1_1/fqmkmqkw/image/upload";
+const CLOUDINARY_PRESET = "randomcall_profile";
+
+const $ = id => document.getElementById(id);
+let currentUser = null;
+let currentProfile = null;
+let localStream = null;
+let peerConnection = null;
+let currentCallId = null;
+let matchTimer = null;
+let callListener = null;
+let candidateListener = null;
+let isMuted = false;
+let cameraOff = false;
+let liveRoom = null;
+let liveRoomCode = "";
+let liveLocalTrack = null;
+
+/* ---------------- COMMON UI ---------------- */
+
+function message(text){
+  $("message").textContent = text;
 }
 
-setStatus("Step 3: signing in...");
-signInAnonymously(auth)
-  .then(() => { findBtn.disabled = false; setStatus("Ready. Tap Find someone."); })
-  .catch((e) => { setStatus("Sign-in failed: " + (e.code || e.message)); });
-setTimeout(() => { if (findBtn.disabled && statusEl.textContent.indexOf("Step 3") === 0) setStatus("Step 3 is slow. Reload the page."); }, 10000);
+function callMessage(text){
+  $("callStatus").textContent = text;
+}
 
-findBtn.addEventListener("click", findSomeone);
-endBtn.addEventListener("click", () => endCall(true, "Call ended."));
+function showScreen(name){
+  document.querySelectorAll(".app-screen").forEach(el=>{
+    el.classList.toggle("active",el.dataset.screen===name);
+  });
+  document.querySelectorAll(".nav-btn").forEach(el=>{
+    el.classList.toggle("active",el.dataset.tab===name);
+  });
+}
 
-async function findSomeone(){
-  const uid = auth.currentUser.uid;
-  setUI("searching");
-  setStatus("Looking for someone...");
-  try {
-    localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  } catch (e) {
-    setUI("idle");
-    setStatus("Allow microphone access, then try again.");
+document.querySelectorAll(".nav-btn").forEach(btn=>{
+  btn.addEventListener("click",()=>showScreen(btn.dataset.tab));
+});
+
+$("homeCallBtn").onclick=()=>showScreen("call");
+$("homeLiveBtn").onclick=()=>showScreen("live");
+$("homeProfileBtn").onclick=()=>showScreen("profile");
+$("homeLogoutBtn").onclick=()=>auth.signOut();
+
+/* ---------------- AUTH ---------------- */
+
+$("toLogin").onclick=()=>{
+  $("signup").classList.add("hidden");
+  $("login").classList.remove("hidden");
+};
+$("toSignup").onclick=()=>{
+  $("login").classList.add("hidden");
+  $("signup").classList.remove("hidden");
+};
+
+$("signupBtn").onclick=async()=>{
+  const name=$("name").value.trim();
+  const email=$("email").value.trim();
+  const password=$("password").value;
+  if(!name||!email||password.length<6){
+    alert("Enter your name, valid email and password of at least 6 characters.");
     return;
   }
-  try {
-    const snap = await getDocs(query(collection(db, "rooms"), where("status", "==", "waiting"), limit(10)));
-    const now = Date.now();
-    for (const d of snap.docs) {
-      const r = d.data();
-      if (r.host === uid || now - r.ts > 60000) continue;
-      const claimed = await runTransaction(db, async (tx) => {
-        const s = await tx.get(d.ref);
-        if (!s.exists() || s.data().status !== "waiting") return false;
-        tx.update(d.ref, { status: "matched", guest: uid });
-        return true;
-      });
-      if (claimed) { joinAsGuest(d.ref); return; }
+  try{
+    const result=await auth.createUserWithEmailAndPassword(email,password);
+    await result.user.updateProfile({displayName:name});
+    await db.ref("users/"+result.user.uid).update({
+      email,name,createdAt:Date.now()
+    });
+    message("Account created successfully");
+  }catch(e){alert(e.message);}
+};
+
+$("loginBtn").onclick=async()=>{
+  try{
+    await auth.signInWithEmailAndPassword(
+      $("loginEmail").value.trim(),$("loginPassword").value
+    );
+  }catch(e){alert(e.message);}
+};
+
+$("guestBtn").onclick=async()=>{
+  try{await auth.signInAnonymously();}
+  catch(e){alert(e.message);}
+};
+
+$("logoutBtn").onclick=()=>auth.signOut();
+
+/* ---------------- PROFILE ---------------- */
+
+function showProfileForm(profile){
+  $("profileDisplay").classList.add("hidden");
+  $("profileForm").classList.remove("hidden");
+  $("profileHeading").textContent=profile?"Edit Profile":"Create your profile";
+  $("profileName").value=profile?.name||currentUser?.displayName||"";
+  $("profileAge").value=profile?.age||"";
+  $("profileGender").value=profile?.gender||"";
+  $("photoPreview").classList.toggle("hidden",!profile?.photoURL);
+  if(profile?.photoURL)$("photoPreview").src=profile.photoURL;
+  showScreen("profile");
+}
+
+function displayProfile(profile){
+  currentProfile=profile;
+  $("profileDisplay").classList.remove("hidden");
+  $("profileForm").classList.add("hidden");
+  $("showName").textContent=profile.name||"User";
+  $("showAge").textContent=profile.age||"";
+  $("showGender").textContent=profile.gender||"";
+  $("showPhoto").src=profile.photoURL||"https://placehold.co/200x200/211a35/ffffff?text=Profile";
+  $("welcome").textContent="Welcome, "+(profile.name||"Friend")+" 👋";
+  showScreen("dashboard");
+}
+
+async function loadProfile(user){
+  try{
+    const snap=await db.ref("users/"+user.uid).once("value");
+    const profile=snap.val();
+    if(profile && profile.name && profile.age && profile.gender){
+      displayProfile(profile);
+    }else{
+      showProfileForm(profile||{});
     }
-    await hostRoom(uid);
-  } catch (e) {
+  }catch(e){
     console.error(e);
-    endCall(false, "Something went wrong: " + (e.code || e.message));
+    showProfileForm({});
   }
 }
 
-async function hostRoom(uid){
-  roomRef = doc(collection(db, "rooms"));
-  await setDoc(roomRef, { host: uid, status: "waiting", ts: Date.now() });
-  unsubs.push(onSnapshot(roomRef, async (s) => {
-    const r = s.data();
-    if (!r) return;
-    if (r.status === "ended") { endCall(false, "The other person left."); return; }
-    if (r.status === "matched" && !pc) await startPeer(true);
-    if (r.answer && pc && !pc.currentRemoteDescription) {
-      await pc.setRemoteDescription(r.answer);
-      flushPending();
+$("editProfileBtn").onclick=()=>showProfileForm(currentProfile||{});
+
+$("cancelEditBtn").onclick=()=>{
+  if(currentProfile)displayProfile(currentProfile);
+  else showProfileForm({});
+};
+
+$("profilePhoto").onchange=()=>{
+  const file=$("profilePhoto").files[0];
+  if(!file)return;
+  if(file.size>2*1024*1024){
+    alert("Photo must be smaller than 2 MB.");
+    $("profilePhoto").value="";
+    return;
+  }
+  $("photoPreview").src=URL.createObjectURL(file);
+  $("photoPreview").classList.remove("hidden");
+};
+
+$("saveProfileBtn").onclick=async()=>{
+  const name=$("profileName").value.trim();
+  const age=Number($("profileAge").value);
+  const gender=$("profileGender").value;
+  if(!name||age<18||age>99||!gender){
+    alert("Please enter your name, age 18+ and gender.");
+    return;
+  }
+
+  const btn=$("saveProfileBtn");
+  btn.disabled=true;
+  btn.textContent="Saving...";
+
+  try{
+    let photoURL=currentProfile?.photoURL||"";
+    const file=$("profilePhoto").files[0];
+
+    if(file){
+      const form=new FormData();
+      form.append("file",file);
+      form.append("upload_preset",CLOUDINARY_PRESET);
+      const upload=await fetch(CLOUDINARY_URL,{method:"POST",body:form});
+      const result=await upload.json();
+      if(!upload.ok)throw new Error(result.error?.message||"Photo upload failed");
+      photoURL=result.secure_url;
     }
-  }));
+
+    const profile={name,age,gender,photoURL,updatedAt:Date.now()};
+    await db.ref("users/"+currentUser.uid).update(profile);
+    currentProfile=profile;
+    displayProfile(profile);
+    message("Profile saved successfully");
+  }catch(e){alert(e.message);}
+  finally{
+    btn.disabled=false;
+    btn.textContent="Save Profile";
+  }
+};
+
+/* ---------------- AUTH STATE ---------------- */
+
+auth.onAuthStateChanged(async user=>{
+  currentUser=user;
+  if(user){
+    $("auth").classList.add("hidden");
+    $("home").classList.remove("hidden");
+    $("bottomNav").classList.remove("hidden");
+    await loadProfile(user);
+  }else{
+    $("auth").classList.remove("hidden");
+    $("home").classList.add("hidden");
+    $("bottomNav").classList.add("hidden");
+    await cleanupCall();
+    await leaveLive();
+  }
+});
+
+/* ---------------- MATCHING BACKEND ---------------- */
+
+async function matchRequest(action){
+  const token=await currentUser.getIdToken(true);
+  const response=await fetch(MATCH_API,{
+    method:"POST",
+    headers:{
+      "Content-Type":"application/json",
+      "Authorization":"Bearer "+token
+    },
+    body:JSON.stringify({action})
+  });
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||"Matching server error");
+  return data;
 }
 
-function joinAsGuest(ref){
-  roomRef = ref;
-  setStatus("Found someone. Connecting...");
-  unsubs.push(onSnapshot(roomRef, async (s) => {
-    const r = s.data();
-    if (!r) return;
-    if (r.status === "ended") { endCall(false, "The other person left."); return; }
-    if (r.offer && !pc) {
-      await startPeer(false);
-      await pc.setRemoteDescription(r.offer);
-      flushPending();
-      const answer = await pc.createAnswer();
-      await pc.setLocalDescription(answer);
-      await updateDoc(roomRef, { answer: { type: answer.type, sdp: answer.sdp } });
-    }
-  }));
+async function getCamera(){
+  if(localStream)return localStream;
+  localStream=await navigator.mediaDevices.getUserMedia({
+    video:{facingMode:"user"},audio:true
+  });
+  $("localVideo").srcObject=localStream;
+  return localStream;
 }
 
-async function startPeer(isHost){
-  pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
-  const mine = isHost ? "hostCandidates" : "guestCandidates";
-  const theirs = isHost ? "guestCandidates" : "hostCandidates";
-  const ref = roomRef;
+function createPeer(){
+  peerConnection=new RTCPeerConnection({
+    iceServers:[{urls:"stun:stun.l.google.com:19302"}]
+  });
 
-  localStream.getTracks().forEach((t) => pc.addTrack(t, localStream));
-  pc.ontrack = (e) => { remoteAudio.srcObject = e.streams[0]; remoteAudio.play().catch(() => {}); };
-  pc.onicecandidate = (e) => { if (e.candidate) addDoc(collection(ref, mine), e.candidate.toJSON()); };
-  pc.onconnectionstatechange = () => {
-    if (!pc) return;
-    if (pc.connectionState === "connected") { setUI("connected"); setStatus("Connected. Say hi!"); }
-    if (pc.connectionState === "failed") endCall(true, "Could not connect. Try again.");
+  localStream.getTracks().forEach(track=>{
+    peerConnection.addTrack(track,localStream);
+  });
+
+  peerConnection.ontrack=e=>{
+    $("remoteVideo").srcObject=e.streams[0];
+    callMessage("Connected! Say hello 👋");
   };
 
-  unsubs.push(onSnapshot(collection(ref, theirs), (snap) => {
-    snap.docChanges().forEach((c) => {
-      if (c.type !== "added") return;
-      const cand = new RTCIceCandidate(c.doc.data());
-      if (pc && pc.remoteDescription) pc.addIceCandidate(cand).catch(() => {});
-      else pending.push(cand);
-    });
-  }));
+  peerConnection.onicecandidate=async e=>{
+    if(!e.candidate||!currentCallId)return;
+    const side=currentUser.uid===activeCaller?"caller":"callee";
+    await db.ref("calls/"+currentCallId+"/"+side+"Candidates").push(e.candidate.toJSON());
+  };
 
-  if (isHost) {
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-    await updateDoc(ref, { offer: { type: offer.type, sdp: offer.sdp } });
+  peerConnection.onconnectionstatechange=()=>{
+    if(!peerConnection)return;
+    if(peerConnection.connectionState==="connected"){
+      callMessage("Connected");
+    }else if(["failed","disconnected","closed"].includes(peerConnection.connectionState)){
+      callMessage("Call disconnected");
+    }
+  };
+}
+let activeCaller="";
+
+async function addRemoteCandidates(){
+  if(candidateListener){
+    db.ref("calls/"+currentCallId+"/"+candidateListener.path).off("child_added",candidateListener.fn);
+  }
+  const path=currentUser.uid===activeCaller?"calleeCandidates":"callerCandidates";
+  const ref=db.ref("calls/"+currentCallId+"/"+path);
+  const fn=snap=>{
+    if(snap.val()&&peerConnection){
+      peerConnection.addIceCandidate(new RTCIceCandidate(snap.val())).catch(console.error);
+    }
+  };
+  candidateListener={path,fn};
+  ref.on("child_added",fn);
+}
+
+async function startCaller(peerUid){
+  activeCaller=currentUser.uid;
+  const callRef=db.ref("calls").push();
+  currentCallId=callRef.key;
+
+  await callRef.set({
+    caller:currentUser.uid,
+    callee:peerUid,
+    status:"calling",
+    createdAt:Date.now()
+  });
+
+  createPeer();
+  await addRemoteCandidates();
+
+  const offer=await peerConnection.createOffer();
+  await peerConnection.setLocalDescription(offer);
+  await callRef.update({offer:{type:offer.type,sdp:offer.sdp},status:"ringing"});
+
+  callListener=callRef.on("value",async snap=>{
+    const data=snap.val();
+    if(!data)return;
+    if(data.answer && peerConnection && !peerConnection.currentRemoteDescription){
+      await peerConnection.setRemoteDescription(new RTCSessionDescription(data.answer));
+    }
+    if(data.status==="connected")callMessage("Connected! Say hello 👋");
+  });
+}
+
+async function startCallee(callId,callerUid){
+  activeCaller=callerUid;
+  currentCallId=callId;
+  const callRef=db.ref("calls/"+callId);
+  createPeer();
+  await addRemoteCandidates();
+
+  const snap=await callRef.once("value");
+  const data=snap.val();
+  if(!data?.offer)return;
+
+  await peerConnection.setRemoteDescription(new RTCSessionDescription(data.offer));
+  const answer=await peerConnection.createAnswer();
+  await peerConnection.setLocalDescription(answer);
+  await callRef.update({
+    answer:{type:answer.type,sdp:answer.sdp},
+    status:"connected"
+  });
+  callMessage("Connected! Say hello 👋");
+}
+
+async function findSomeone(){
+  if(!currentUser)return;
+  try{
+    await cleanupCall();
+    await getCamera();
+    callMessage("Finding someone...");
+    $("findBtn").disabled=true;
+
+    const result=await matchRequest("join");
+    if(result.matched && result.peerUid && result.roomId){
+      callMessage("Match found! Connecting...");
+      await startCaller(result.peerUid);
+      $("findBtn").disabled=false;
+      return;
+    }
+
+    callMessage("Searching for someone... Please wait");
+    if(matchTimer)clearInterval(matchTimer);
+    matchTimer=setInterval(async()=>{
+      try{
+        const status=await matchRequest("status");
+        if(status.matched && status.peerUid && status.roomId){
+          clearInterval(matchTimer);
+          matchTimer=null;
+          callMessage("Match found! Connecting...");
+          await startCaller(status.peerUid);
+          $("findBtn").disabled=false;
+        }
+      }catch(e){
+        console.error(e);
+      }
+    },2000);
+  }catch(e){
+    callMessage("Error: "+e.message);
+    $("findBtn").disabled=false;
   }
 }
 
-function flushPending(){
-  pending.forEach((c) => pc && pc.addIceCandidate(c).catch(() => {}));
-  pending = [];
+async function cleanupCall(){
+  if(matchTimer){clearInterval(matchTimer);matchTimer=null;}
+  try{await matchRequest("leave");}catch(e){}
+  if(callListener&&currentCallId){
+    db.ref("calls/"+currentCallId).off("value",callListener);
+  }
+  if(candidateListener&&currentCallId){
+    db.ref("calls/"+currentCallId+"/"+candidateListener.path)
+      .off("child_added",candidateListener.fn);
+  }
+  callListener=null;
+  candidateListener=null;
+
+  if(peerConnection){
+    peerConnection.ontrack=null;
+    peerConnection.close();
+    peerConnection=null;
+  }
+  if(localStream){
+    localStream.getTracks().forEach(t=>t.stop());
+    localStream=null;
+  }
+  $("localVideo").srcObject=null;
+  $("remoteVideo").srcObject=null;
+  currentCallId=null;
+  activeCaller="";
+  $("findBtn").disabled=false;
 }
 
-async function endCall(notify, msg){
-  const ref = roomRef;
-  unsubs.forEach((u) => u());
-  unsubs = [];
-  if (pc) { pc.close(); pc = null; }
-  if (localStream) { localStream.getTracks().forEach((t) => t.stop()); localStream = null; }
-  remoteAudio.srcObject = null;
-  pending = [];
-  roomRef = null;
-  if (ref && notify) { try { await updateDoc(ref, { status: "ended" }); } catch (e) {} }
-  setUI("idle");
-  setStatus(msg);
+$("findBtn").onclick=findSomeone;
+$("nextBtn").onclick=async()=>{
+  await cleanupCall();
+  callMessage("Finding next person...");
+  findSomeone();
+};
+$("endBtn").onclick=async()=>{
+  await cleanupCall();
+  callMessage("Call ended");
+};
+
+$("muteBtn").onclick=()=>{
+  if(!localStream)return;
+  isMuted=!isMuted;
+  localStream.getAudioTracks().forEach(t=>t.enabled=!isMuted);
+  $("muteBtn").textContent=isMuted?"Unmute Mic":"Mute Mic";
+};
+
+$("cameraToggle").onclick=()=>{
+  if(!localStream)return;
+  cameraOff=!cameraOff;
+  localStream.getVideoTracks().forEach(t=>t.enabled=!cameraOff);
+  $("cameraToggle").textContent=cameraOff?"Turn Camera On":"Turn Camera Off";
+};
+
+/* ---------------- INCOMING CALL LISTENER ---------------- */
+
+function listenForCalls(){
+  if(!currentUser)return;
+  db.ref("calls").on("child_added",async snap=>{
+    const data=snap.val();
+    if(!data||data.callee!==currentUser.uid||!data.offer||data.status!=="ringing")return;
+    if(currentCallId)return;
+
+    // Do not reveal another user's profile details before the call connects.
+    showScreen("call");
+    try{
+      await getCamera();
+      callMessage("Incoming match. Connecting...");
+      await startCallee(snap.key,data.caller);
+    }catch(e){
+      console.error(e);
+      callMessage("Could not connect: "+e.message);
+    }
+  });
 }
 
-window.addEventListener("pagehide", () => { if (roomRef) endCall(true, ""); });
+/* ---------------- LIVEKIT LIVE STREAMING ---------------- */
+
+async function liveRequest(path,body={}){
+  const token=await currentUser.getIdToken(true);
+  const response=await fetch(BACKEND_URL+path,{
+    method:"POST",
+    headers:{
+      "Content-Type":"application/json",
+      "Authorization":"Bearer "+token
+    },
+    body:JSON.stringify(body)
+  });
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||"Live server error");
+  return data;
+}
+
+async function connectLive(data){
+  if(!window.LivekitClient && !window.LiveKitClient && !window.LiveKit){
+    throw new Error("LiveKit SDK did not load. Refresh the page and try again.");
+  }
+
+  const LK=window.LivekitClient||window.LiveKitClient||window.LiveKit;
+  const Room=LK.Room;
+  liveRoom=new Room();
+
+  liveRoom.on(LK.RoomEvent.TrackSubscribed,(track,publication,participant)=>{
+    if(track.kind==="video"){
+      const el=track.attach();
+      el.autoplay=true;
+      el.playsInline=true;
+      $("liveRemoteVideos").appendChild(el);
+    }else if(track.kind==="audio"){
+      const el=track.attach();
+      $("liveRemoteVideos").appendChild(el);
+    }
+  });
+
+  liveRoom.on(LK.RoomEvent.TrackUnsubscribed,track=>{
+    track.detach().forEach(el=>el.remove());
+  });
+
+  liveRoom.on(LK.RoomEvent.Disconnected,()=>{
+    $("liveStatus").textContent="Disconnected from live room";
+  });
+
+  await liveRoom.connect(data.serverUrl,data.token);
+
+  if(data.role==="host"){
+    await liveRoom.localParticipant.enableCameraAndMicrophone();
+    const pubs=liveRoom.localParticipant.videoTrackPublications;
+    pubs.forEach(pub=>{
+      if(pub.track){
+        const el=pub.track.attach();
+        el.autoplay=true;
+        el.muted=true;
+        el.playsInline=true;
+        $("liveLocalVideo").srcObject=el.srcObject;
+      }
+    });
+    $("liveRoleText").textContent="You are hosting this live";
+  }else{
+    $("liveRoleText").textContent="You joined this live room";
+  }
+
+  $("liveRoomCode").textContent=data.roomName;
+  $("liveRoomArea").classList.remove("hidden");
+  $("liveStatus").textContent="Live room connected";
+}
+
+$("startLiveBtn").onclick=async()=>{
+  try{
+    $("liveStatus").textContent="Creating live room...";
+    const data=await liveRequest("/live/create",{});
+    liveRoomCode=data.roomName;
+    await connectLive(data);
+  }catch(e){
+    alert("Could not start live: "+e.message);
+    $("liveStatus").textContent=e.message;
+  }
+};
+
+$("joinLiveBtn").onclick=async()=>{
+  const roomName=$("joinRoomCode").value.trim();
+  if(!roomName){alert("Enter a room code");return;}
+  try{
+    $("liveStatus").textContent="Joining live room...";
+    const data=await liveRequest("/live/join",{roomName});
+    liveRoomCode=data.roomName||roomName;
+    await connectLive(data);
+  }catch(e){
+    alert("Could not join live: "+e.message);
+    $("liveStatus").textContent=e.message;
+  }
+};
+
+$("copyLiveCodeBtn").onclick=async()=>{
+  try{
+    await navigator.clipboard.writeText(liveRoomCode);
+    $("liveStatus").textContent="Room code copied";
+  }catch(e){
+    $("liveStatus").textContent="Room code: "+liveRoomCode;
+  }
+};
+
+async function leaveLive(){
+  if(liveRoom){
+    try{await liveRoom.disconnect();}catch(e){}
+    liveRoom=null;
+  }
+  $("liveLocalVideo").srcObject=null;
+  $("liveRemoteVideos").innerHTML="";
+  $("liveRoomArea").classList.add("hidden");
+  $("liveStatus").textContent="You left the live room";
+  liveRoomCode="";
+}
+
+$("leaveLiveBtn").onclick=leaveLive;
+
+/* ---------------- APP START ---------------- */
+
+auth.onAuthStateChanged(user=>{
+  if(user){
+    listenForCalls();
+  }else{
+    db.ref("calls").off();
+  }
+});
 </script>
 </body>
 </html>
